@@ -943,6 +943,7 @@ class Engine:
             log.info("작업 단계 시작 stage=site_discovery")
             errors += self.discover_sites()
             log.info("작업 단계 완료 stage=site_discovery")
+            log.info("작업 단계 시작 stage=drive_scan")
             drives = self.db.all("SELECT * FROM drives WHERE status='active'")
             log.info("드라이브 동기화 시작 drives=%s", len(drives))
             for drive_index, drive in enumerate(drives, 1):
@@ -958,6 +959,7 @@ class Engine:
                 log.info("드라이브 동기화 진행 drives=%s/%s percent=%.1f%%",
                          drive_index, len(drives), drive_index * 100.0 / len(drives))
             log.info("드라이브 동기화 완료 drives=%s errors=%s", len(drives), errors)
+            log.info("작업 단계 완료 stage=drive_scan")
             log.info("작업 단계 시작 stage=repair_check")
             repaired = self.repair_missing()
             log.info("작업 단계 완료 stage=repair_check queued=%s", repaired)

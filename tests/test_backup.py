@@ -393,6 +393,9 @@ class BackupTest(unittest.TestCase):
         del values["verification_concurrency"]
         del values["verification_backlog_bytes"]
         del values["request_units_per_second"]
+        del values["browse_concurrency"]
+        del values["browse_name_max_bytes"]
+        del values["browse_path_max_bytes"]
         path.write_text(json.dumps(values), encoding="utf-8")
         loaded = Config.load(path)
         self.assertEqual(loaded.download_concurrency, 4)
@@ -402,6 +405,9 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(loaded.verification_concurrency, 2)
         self.assertEqual(loaded.verification_backlog_bytes, 536870912)
         self.assertEqual(loaded.request_units_per_second, 0)
+        self.assertEqual(loaded.browse_concurrency, 4)
+        self.assertEqual(loaded.browse_name_max_bytes, 255)
+        self.assertEqual(loaded.browse_path_max_bytes, 4095)
 
     def test_legacy_high_concurrency_keeps_valid_adaptive_ceiling(self):
         path = Path(self.temp.name) / "config.json"
@@ -952,7 +958,7 @@ class BackupTest(unittest.TestCase):
         with self.assertLogs("onedrive_backup.browse", level="INFO") as captured:
             result = self.browse().sync()
         self.assertEqual(result["failed"], 0)
-        self.assertIn("files=1/1 published=1 failed=0 percent=100.0%", "\n".join(captured.output))
+        self.assertIn("files=1/1 published=1 failed=0 percent=100.000%", "\n".join(captured.output))
         self.assertEqual(self.view_path().name, "document.txt")
         self.assertEqual(self.view_path().read_bytes(), b"hello")
         self.assertEqual(self.graph.download_count, before)
@@ -991,17 +997,22 @@ class BackupTest(unittest.TestCase):
                              ("drive1", item_id, encode(item), object_id))
                 conn.execute("INSERT INTO browse_jobs VALUES (?,?)", ("drive1", item_id))
         publisher = self.browse()
-        resume = publisher.resume
-        def sometimes_locked(entry):
+        copy_pending = publisher._copy_pending
+        def sometimes_locked(entry, source):
             if entry["item_id"] == "page0":
                 raise PermissionError("locked")
-            return resume(entry)
-        with patch.object(publisher, "resume", side_effect=sometimes_locked):
-            report = publisher.sync()
+            return copy_pending(entry, source)
+        with patch.object(publisher, "_copy_pending", side_effect=sometimes_locked):
+            with self.assertLogs("onedrive_backup.browse", level="INFO") as captured:
+                report = publisher.sync()
         self.assertEqual(report["published"], 257)
         self.assertEqual(report["failed"], 1)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM browse_jobs")[0], 1)
         self.assertEqual(self.db.one("SELECT item_id FROM browse_jobs")[0], "page0")
+        output = "\n".join(captured.output)
+        self.assertIn("files=256/258", output)
+        self.assertIn("percent=99.225%", output)
+        self.assertIn("files=258/258 published=257 failed=1 percent=100.000%", output)
 
     def test_browse_update_keeps_version_objects(self):
         self.first_backup()
@@ -1094,7 +1105,7 @@ class BackupTest(unittest.TestCase):
             folders.append(folder)
             parent = folder["id"]
         self.scan(folders + [{**file_item(), "parentReference": {"id": parent}}])
-        self.assertEqual(self.browse().sync()["failed"], 0)
+        self.assertEqual(BrowsePublisher(replace(self.cfg, browse_path_max_bytes=256), self.db, self.storage).sync()["failed"], 0)
         self.assertIn("_long_paths", self.view_path().parts)
 
     def test_browse_blocks_unknown_destination_and_outside_path(self):

@@ -29,3 +29,5 @@ OneDriveBackup.exe --config config.json status
 ```
 
 테스트를 통과하면 `dist\OneDriveBackup` 폴더, 버전이 포함된 배포 ZIP, 무결성 확인용 `.sha256` 파일을 만든다. `config.json`, SQLite 파일, 인증 비밀값은 배포본에 포함하지 않는다. Windows용 실행 파일은 Windows에서 빌드해야 한다.
+
+앞 단계를 건너뛰고 저장된 백업에서 browse만 갱신하려면 `OneDriveBackup.exe --config config.json --browse-only` 또는 기존 `browse` 명령을 사용한다. 인증 API 조회나 원격 다운로드는 수행하지 않는다.

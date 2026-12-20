@@ -170,7 +170,7 @@ class GraphClient:
         return min(300, self.config.retry_base_seconds * 2 ** min(attempt, 10)) + random.random()
 
     def _open(self, request, opener=None):
-        request.add_header("User-Agent", "OneDriveCentralBackup/0.13.0")
+        request.add_header("User-Agent", "OneDriveCentralBackup/0.15.0")
         for attempt in range(self.config.max_http_attempts):
             self.governor.wait(getattr(request, "throttle_cost", 1))
             try:

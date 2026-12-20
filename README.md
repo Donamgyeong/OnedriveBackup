@@ -89,10 +89,10 @@ python -m onedrive_backup --config config.json restore --object-id <OBJECT_ID> -
 | 3-1 | `드라이브 변경 확정` | 한 드라이브에서 받은 누적 항목을 기존 메타데이터와 비교하고, 다운로드 작업과 삭제 상태를 만든 뒤 새 delta link를 확정한다. | `items=현재/전체 percent=...`를 약 1초 간격으로 표시한다. `드라이브 변경 확정 완료` 뒤에 해당 드라이브의 조회 완료 로그가 나온다. | 작업 큐와 delta link를 한 SQLite 트랜잭션으로 저장한다. 중간에 종료되면 트랜잭션이 롤백되고 저장된 페이지에서 다시 처리한다. |
 | 4 | `repair_check` | DB가 가리키는 기존 백업 객체를 `repair_check_batch_size`만큼 순환 검사한다. 이미 다운로드 큐에 있는 초기 파일은 제외하고, 별도 작업이 없는 누락·불완전 백업만 큐에 넣는다. | `백업 파일 검사 범위 mode=incremental batch_limit=... candidates=...` 다음에 현재 배치의 `files=현재/전체 repaired=... percent=...`를 표시한다. 이 백분율은 전체 저장소가 아닌 이번 배치 기준이다. | 객체 ID cursor와 복구 작업을 250개 단위로 함께 저장한다. 중단하면 마지막 checkpoint 다음부터 이어지며 최대 249개를 다시 검사할 수 있다. |
 | 5 | `file_download` | 작업을 최대 256건씩 읽고 `download_concurrency` 범위에서 병렬 다운로드한다. 같은 묶음의 전후 메타데이터는 Graph batch로 조회하고 성공 결과는 한 트랜잭션으로 확정한다. | 약 1초 간격으로 `files`, `bytes`, `success`, `failed`, `percent`, 소수점 셋째 자리의 `file_percent`, `byte_percent`를 표시한다. 전송·읽기 검증 대기 중에는 5초마다 상태를 표시한다. 파일별 소요 시간과 MiB/s는 DEBUG 로그다. | HTTP 본문 timeout·연결 끊김·짧은 응답은 해당 파일만 재시도 큐에 남기고 계속한다. 디스크 쓰기·읽기 검증·마운트 장애는 실행을 중단한다. |
-| 6 | `browse_publish` | 영속 `browse_jobs`에서 최대 256건씩 읽어 변경 파일을 게시한다. 파일·상위 폴더 이름 변경과 삭제 위치도 반영한다. | `files=현재/전체 percent=...`는 현재 최대 256건 배치 기준이며 `탐색기 게시 체크포인트 processed=...`는 누적 처리 수다. 변경이 없으면 전체 `browse` 트리를 순회하지 않는다. | 성공 항목은 큐에서 제거한다. 실패 항목은 이번 회차에서 반복하지 않고 다음 실행에 재개한다. 사용자가 수정한 파일은 덮어쓰지 않는다. |
+| 6 | `browse_publish` | 영속 `browse_jobs`에서 최대 256건씩 읽어 변경 파일을 게시한다. 파일·상위 폴더 이름 변경과 삭제 위치도 반영한다. | `files=현재/전체 percent=...`는 전체 게시 대상 기준이며 batch_files/batch_percent는 배치 기준이다. 또한 `탐색기 게시 체크포인트 processed=...`는 누적 처리 수다. 변경이 없으면 전체 `browse` 트리를 순회하지 않는다. | 성공 항목은 큐에서 제거한다. 실패 항목은 이번 회차에서 반복하지 않고 다음 실행에 재개한다. 사용자가 수정한 파일은 덮어쓰지 않는다. |
 | 7 | `catalog_snapshot` | 현재 SQLite 상태를 backup API로 복제해 `catalogs`에 저장하고 manifest와 해시를 만든다. | 별도 백분율은 없으며 완료 로그의 `path`가 생성된 catalog 경로다. | 실패하면 실행 상태를 `partial`로 기록한다. 다음 회차에서 새 snapshot 생성을 다시 시도한다. |
 
-드라이브 동기화는 별도 `stage=` 문자열 대신 `드라이브 동기화 시작/진행/완료`로 표시되며, 그 안에서 드라이브 변경 조회와 확정이 반복된다. 여러 드라이브가 있으면 `drives=현재/전체 percent=...`가 전체 드라이브 진행률이다.
+드라이브 동기화는 `stage=drive_scan`과 함께 `드라이브 동기화 시작/진행/완료`로 표시되며, 그 안에서 드라이브 변경 조회와 확정이 반복된다. 여러 드라이브가 있으면 `drives=현재/전체 percent=...`가 전체 드라이브 진행률이다.
 
 다음 메시지는 어느 단계에서 멈추거나 느려졌는지 판단할 때 사용한다.
 
@@ -121,7 +121,7 @@ python -m onedrive_backup --config config.json restore --object-id <OBJECT_ID> -
 - 직접 HTTPS 연결은 검증된 TLS 연결을 재사용한다. 프록시가 설정된 목적지는 기존 urllib 프록시 처리를 사용한다. 네트워크·디스크·검증 시간을 구분하는 30초 간격 성능 로그와 운영 조정 방법은 [다운로드 성능 안내](PERFORMANCE.md)에 정리했다. 동적 서비스 한도 때문에 429가 전혀 없음을 보장하지는 않는다.
 - 실행 중에는 보존 정책 검사, 사용자·OneDrive 검색, 드라이브 변경 조회, 누락 백업 검사, 파일 다운로드, 탐색기 보기 게시, DB 카탈로그 저장 등 현재 작업 단계를 콘솔에 표시한다. 총량을 아는 단계는 처리 수와 백분율을 함께 출력한다. Microsoft Graph가 총 사용자 수를 주지 않는 검색 구간은 `percent=unknown`으로 표시한다.
 - 드라이브의 마지막 delta 페이지를 받은 뒤에는 누적 항목을 SQLite에 확정하는 진행률을 별도로 표시한다. 증분 실행은 delta에 포함된 항목의 기존 상태만 조회한다. 상위 폴더 이동·이름 변경·삭제가 있을 때만 전체 부모 계층을 한 번 구성하므로 일반적인 소수 파일 변경에서는 50만 개 전체를 다시 읽지 않는다.
-- 다운로드 중에는 전체 대상 파일 수와 바이트, 성공·실패 수, 백분율을 약 1초 간격으로 표시한다. 실패 및 최종 완료는 즉시 표시한다. 전체 용량이 수 TB일 때도 초기 진행을 읽을 수 있도록 파일 수와 바이트 비율을 소수점 셋째 자리까지 따로 표시한다. 이어지는 `browse`는 현재 256건 배치의 진행률과 누적 처리 수를 표시한다. Graph 재시도 로그는 대기 시간도 표시한다.
+- 다운로드 중에는 전체 대상 파일 수와 바이트, 성공·실패 수, 백분율을 약 1초 간격으로 표시한다. 실패 및 최종 완료는 즉시 표시한다. 전체 용량이 수 TB일 때도 초기 진행을 읽을 수 있도록 파일 수와 바이트 비율을 소수점 셋째 자리까지 따로 표시한다. 이어지는 `browse`는 전체 대상 대비 진행률과 별도의 256건 배치 진행률을 표시한다. Graph 재시도 로그는 대기 시간도 표시한다.
 - 로그는 기본적으로 표준 오류(stderr), 명령 결과 JSON은 표준 출력(stdout)에 기록된다. 하나의 파일로 저장하려면 `OneDriveBackup ... run >> backup.log 2>&1`처럼 두 스트림을 합친다.
 - SQLite는 단일 프로세스 잠금, WAL, FULL 동기화를 사용한다. 실제 로컬 디스크 여부는 운영자가 확인해야 한다. 동일 저장소에 서로 다른 DB를 가진 여러 실행기를 동시에 배포하는 구성은 지원하지 않는다.
 - 실행 중단 시 수집 페이지와 미완료 작업에서 재개한다. 성공 파일에 대한 DB 기록 직전 중단되면 재다운로드될 수 있으나 기존 정상 파일을 덮어쓰지 않는다.
@@ -195,3 +195,13 @@ python -m compileall -q onedrive_backup tests
 API 참고: [사용자 드라이브 조회](https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0), [delta 변경 추적](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0), [앱 인증](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow).
 
 0.13.0의 큐 정책, 새 선택 설정, 연결 중단 시 Range 재개 범위와 운영 한계는 [다운로드 성능 안내](PERFORMANCE.md)에 정리했다. 기존 config 및 DB를 그대로 사용할 수 있다.
+
+0.13.1부터 browse 복사·검증을 기본 4개씩 병렬 처리한다. `browse_concurrency`(1~16)를 생략하면 기본값을 적용하며, NAS 부하가 크면 1~2로 낮출 수 있다. 기존 config·DB 및 게시 재개 상태를 유지한다.
+
+0.13.2부터 browse 경로는 NAS UTF-8 바이트 기준(이름 255, 전체 경로 4095)을 적용한다. `browse_name_max_bytes`와 `browse_path_max_bytes`는 생략 가능하다. 기존 `_long_paths` 파일은 로컬 백업에서 재게시하며, 상세 제한과 암호화 공유 폴더 설정은 [성능 안내](PERFORMANCE.md#0132-nas-경로-길이)를 참고한다.
+
+0.14.0부터 터미널에서는 각 단계의 경과 시간·진행률을 한 줄로 갱신한다. browse의 files/percent는 전체 대상 기준이며 batch_files/batch_percent는 배치 기준이다. 리디렉션하면 기존 줄 단위 로그를 유지한다. [표시 방식 상세](PERFORMANCE.md#0140-전체-진행률과-한-줄-콘솔-표시).
+
+0.14.1은 browse 저장 후 전체 해시 재읽기만 생략한다. 복사 중 원본 SHA-256·크기·fsync·사용자 수정 파일 보호는 유지한다. `python -m onedrive_backup --config config.json --browse-only` 또는 기존 `browse` 명령으로 API·다운로드·보존 정책 등 앞 단계를 건너뛰고 로컬 백업에서 browse만 갱신한다.
+
+0.15.0은 browse 미완료 조회용 부분 인덱스, 묶음 DB 확정, 배치별 폴더 생성 재사용, 실행 중 폴더 메타데이터 캐시를 적용한다. 기존 DB·config·미완료 큐를 유지한다. 30초마다 파일/초와 경로 준비·DB·복사·fsync 시간을 기록한다. [성능 안내](PERFORMANCE.md#0150-작은-파일-browse-처리-최적화).

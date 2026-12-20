@@ -70,7 +70,7 @@ class Storage:
 
     def path(self, relative):
         path = (self.root / relative).resolve()
-        if not is_path_within(path, self.root) or path == self.root:
+        if not is_path_within(path, self.root) or is_path_within(self.root, path):
             raise StorageError("path_outside_backup_root")
         return path
 

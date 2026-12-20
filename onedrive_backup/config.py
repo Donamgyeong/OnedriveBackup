@@ -39,6 +39,9 @@ class Config:
     verification_concurrency: int = 2
     verification_backlog_bytes: int = 512 * 1024 * 1024
     request_units_per_second: int = 0
+    browse_concurrency: int = 4
+    browse_name_max_bytes: int = 255
+    browse_path_max_bytes: int = 4095
 
     @classmethod
     def load(cls, path):
@@ -50,9 +53,12 @@ class Config:
         raw.setdefault("verification_concurrency", 2)
         raw.setdefault("verification_backlog_bytes", 512 * 1024 * 1024)
         raw.setdefault("request_units_per_second", 0)
+        raw.setdefault("browse_concurrency", 4)
+        raw.setdefault("browse_name_max_bytes", 255)
+        raw.setdefault("browse_path_max_bytes", 4095)
         initial = raw.get("download_concurrency", 4)
         raw.setdefault("download_concurrency_max", max(8, initial) if type(initial) is int else 8)
-        optional = {"retention_days", "download_concurrency", "download_chunk_bytes", "repair_check_batch_size", "download_concurrency_max", "verification_concurrency", "verification_backlog_bytes", "request_units_per_second"}
+        optional = {"retention_days", "download_concurrency", "download_chunk_bytes", "repair_check_batch_size", "download_concurrency_max", "verification_concurrency", "verification_backlog_bytes", "request_units_per_second", "browse_concurrency", "browse_name_max_bytes", "browse_path_max_bytes"}
         missing = [key for key in cls.__annotations__ if key not in optional and raw.get(key) in (None, "")]
         if missing:
             raise ConfigError("미설정 필수 항목: " + ", ".join(missing))
@@ -102,6 +108,12 @@ class Config:
             raise ConfigError("repair_check_batch_size: 1 이상 100000 이하의 정수가 필요합니다")
         if not 1 <= raw["verification_concurrency"] <= 4:
             raise ConfigError("verification_concurrency: 1 이상 4 이하의 정수가 필요합니다")
+        if not 1 <= raw["browse_concurrency"] <= 16:
+            raise ConfigError("browse_concurrency: 1 이상 16 이하의 정수가 필요합니다")
+        if not 64 <= raw["browse_name_max_bytes"] <= 255:
+            raise ConfigError("browse_name_max_bytes: 64 이상 255 이하의 정수가 필요합니다")
+        if not 256 <= raw["browse_path_max_bytes"] <= 4095:
+            raise ConfigError("browse_path_max_bytes: 256 이상 4095 이하의 정수가 필요합니다")
         if raw["special_item_policy"] not in ("report", "exclude"):
             raise ConfigError("special_item_policy: report 또는 exclude")
         if raw["guest_account_policy"] not in ("include", "exclude"):

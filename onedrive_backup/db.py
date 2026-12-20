@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS browse_files (
  object_id TEXT, sha256 TEXT, pending TEXT, error TEXT, size INTEGER, mtime_ns INTEGER,
  PRIMARY KEY(drive_id,item_id));
 CREATE INDEX IF NOT EXISTS browse_path_nocase ON browse_files(relative_path COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS browse_pending ON browse_files(drive_id,item_id) WHERE pending IS NOT NULL;
 CREATE TABLE IF NOT EXISTS browse_cleanup (
  relative_path TEXT PRIMARY KEY, object_id TEXT NOT NULL, sha256 TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS browse_jobs (

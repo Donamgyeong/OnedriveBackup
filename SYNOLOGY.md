@@ -25,7 +25,7 @@ Python 3.8은 2024년 10월에 공식 보안 지원이 종료되었다. Synology
 /volume1/document-central/         # 중앙화 솔루션 마운트
 ```
 
-`build-synology.ps1`로 만든 `dist/OneDriveBackup-0.13.0-synology-source.zip` 또는 프로젝트 파일을 `/volume1/onedrive-backup`에 복사하고 설정을 만든다. ZIP에는 실제 `config.json`, DB와 백업 데이터가 포함되지 않는다.
+`build-synology.ps1`로 만든 `dist/OneDriveBackup-0.15.0-synology-source.zip` 또는 프로젝트 파일을 `/volume1/onedrive-backup`에 복사하고 설정을 만든다. ZIP에는 실제 `config.json`, DB와 백업 데이터가 포함되지 않는다.
 
 SharePoint 전체 사이트와 문서 라이브러리도 자동 검색한다. Entra 앱에 기존 권한 외 `Sites.Read.All` application 권한을 추가하고 관리자 동의를 부여해야 한다. 새 설정 항목은 없으며 SQLite 테이블은 자동 생성된다. 파일은 `browse/SharePoint/<사이트명__ID>/<라이브러리명__ID>/current` 아래에 게시된다. 사이트 설정이나 일반 목록 데이터는 백업 범위에 포함되지 않는다.
 
@@ -95,3 +95,18 @@ cd /volume1/onedrive-backup && PYTHON_BIN=/path/to/python3.8 ./synology/onedrive
 한 회차가 끝난 뒤 DSM이 다음 회차를 시작하는 방식이다. 프로그램은 잠금 파일을 사용해 같은 SQLite와 백업 루트에서 중복 실행되는 것을 차단한다. 로그 회전과 알림은 DSM 정책에 맞게 별도로 설정한다.
 
 업데이트 전에는 작업을 비활성화하고 실행 중인 프로세스가 없는지 확인한다. `config.json`, `state/`, 백업 루트의 `objects`, `manifests`, `catalogs`, `browse`는 프로그램 소스 업데이트와 별도로 보존한다.
+
+탐색기용 browse 복사는 0.13.1부터 `browse_concurrency`(기본 4, 범위 1~16)개를 병렬 처리한다. NAS 성능에 맞춰 조절하며 1은 순차 처리다. 기존 config에서 생략할 수 있다. 복사·원본 스트림 해시 및 크기 확인은 작업자가 수행하고 DB 확정은 메인 스레드가 처리한다.
+
+0.13.2부터 browse 경로는 NAS UTF-8 바이트 기준(이름 255, 전체 경로 4095)을 적용한다. `browse_name_max_bytes`와 `browse_path_max_bytes`는 생략 가능하다. 기존 `_long_paths` 파일은 로컬 백업에서 재게시하며, 상세 제한과 암호화 공유 폴더 설정은 [성능 안내](PERFORMANCE.md#0132-nas-경로-길이)를 참고한다.
+
+0.14.0부터 SSH 터미널에 현재 단계·경과 시간·진행률을 한 줄로 표시한다. browse 진행률은 전체 대상 기준이다. 파일로 리디렉션하거나 작업 스케줄러에서 실행하면 줄 단위 로그를 유지하고 단계 경과 시간을 기록한다. 로그는 stderr, 결과 JSON은 stdout이다.
+
+0.14.1은 browse 복사본 저장 후 전체 재읽기 해시 검증만 생략한다. 원본 objects 검증과 사용자 수정 파일 보호는 유지한다. 앞 단계를 생략하려면 다음 중 하나를 실행한다. 두 명령 모두 API 클라이언트 없이 기존 DB·objects만 사용한다.
+
+```sh
+./synology/onedrive-backup.sh --browse-only
+./synology/onedrive-backup.sh browse
+```
+
+0.15.0은 40만 건 규모의 browse 처리에서 미완료 항목 반복 전체 스캔과 개별 DB commit·폴더 생성을 줄인다. 기존 config·DB를 유지하고 `--browse-only`로 계속 실행한다. 미완료 조회용 인덱스는 자동 생성한다. 새 성능 로그의 files_s·prepare_s·db_s·copy_s·fsync_s·worker_s로 실제 NAS 병목을 확인한다.
